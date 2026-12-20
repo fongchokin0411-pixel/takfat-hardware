@@ -1116,7 +1116,7 @@ tr.rcpt.ret td { background: var(--pill-warning-bg); }
             <label class="scan-f s-word"><span>搵貨品：名稱、尺寸或牌子 <kbd>F4</kbd></span><input id="wordQ" type="search" spellcheck="false" enterkeyhint="search" placeholder="例如 40cm、40A、膠紙" aria-describedby="scanHint" aria-controls="suggest" aria-autocomplete="list"></label>
           </div>
           <p class="scan-pick" id="scanPick" hidden></p>
-          <p class="hint" id="scanHint">貨號、數量、售價各按 <kbd>Enter</kbd> 就加入（唔使改就照按）。貨號格只搵貨號、條碼同簡碼；名稱、尺寸、牌子用「搵貨品」（<kbd>F4</kbd>）。<kbd>↑</kbd><kbd>↓</kbd> 揀選，或者喺兩格之間轉。空白貨號格按 <kbd>Enter</kbd> 去「客人付款」，<kbd>Esc</kbd> 返嚟打貨號。</p>
+          <p class="hint" id="scanHint">貨號、數量、售價各按 <kbd>Enter</kbd> 就加入（唔使改就照按）。貨號格只搵貨號、條碼同簡碼；名稱、尺寸、牌子用「搵貨品」（<kbd>F4</kbd>）。<kbd>↑</kbd><kbd>↓</kbd> 揀選；<kbd>Tab</kbd> 喺貨號同搵貨品之間轉。空白貨號格按 <kbd>Enter</kbd> 去「客人付款」，<kbd>Esc</kbd> 返嚟打貨號。</p>
           <ul id="suggest" class="suggest" role="listbox" hidden></ul>
         </form>
 
@@ -7568,6 +7568,15 @@ function showWordList() { const v = $('#wordQ').value; if (v.trim() && (state.su
 function toWord() { hideSuggest(); const w = $('#wordQ'); w.focus(); w.select(); showWordList(); }
 function toCode() { hideSuggest(); const s = $('#scan'); s.focus(); s.select(); }
 $('#wordQ').addEventListener('focus', showWordList);
+// on 收銀, Tab only goes between the two boxes, so it never lands on a button; a window, a question or the
+// 零售價/來價 form keeps its own Tab
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Tab' || e.ctrlKey || e.altKey || e.metaKey || e.isComposing) return;
+  if ($('#view-sell').hidden || $('#app').inert || !$('#modal').hidden || !$('#confirm').hidden || !$('#pDetail').hidden) return;
+  if (e.target && e.target.closest && e.target.closest('#needForm, #modal, #confirm')) return;
+  e.preventDefault();
+  if (document.activeElement === $('#scan')) toWord(); else toCode();
+}, true);
 // a product picked in the 搵貨品 list goes into the 貨號 box, then on to 數量 and 售價 as usual
 function wordPick(code) {
   $('#wordQ').value = ''; $('#scan').value = code; hideSuggest();
