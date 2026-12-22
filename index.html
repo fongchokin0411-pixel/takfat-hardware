@@ -670,6 +670,10 @@ td .sub { display: block; margin-top: 2px; font-size: var(--fs-small); line-heig
 .rci .rl-match input { flex: 0 1 160px; min-width: 0; }
 .rci.unmatched { background: var(--pill-warning-bg); }
 .rci { grid-template-columns: minmax(0, 1fr) auto auto auto 36px; }
+#rcvScan .rcv-find { flex-basis: 180px; }
+#rcvScan .scan-f.s-price { flex-basis: 112px; }
+.scan-f.s-disc { flex: 0 0 84px; }
+#rcvAddDisc { width: 100%; }
 .rc-amt { display: flex; align-items: center; justify-content: flex-end; gap: 4px; font-size: 16px; font-weight: 400; color: var(--muted); white-space: nowrap; }
 .rc-amt input { width: 112px; height: 44px; font-size: 20px; font-weight: 700; text-align: right; font-variant-numeric: tabular-nums; color: var(--text); }
 @container cart (max-width: 760px) { .rci { grid-template-columns: auto auto minmax(0, 1fr) 36px; } }
@@ -1500,14 +1504,15 @@ tr.rcpt.ret td { background: var(--pill-warning-bg); }
         </div>
         <form id="rcvScan" class="scan" autocomplete="off">
           <div class="scan-row">
-            <div class="scan-f s-code rcv-find"><label for="rcvAddCode">貨號、條碼或名稱</label><input id="rcvAddCode" type="text" placeholder="輸入貨號，或者打名搵（例如 WD-40）" autocapitalize="characters" autocomplete="off" spellcheck="false" role="combobox" aria-controls="rcvSuggest" aria-autocomplete="list" aria-expanded="false">
+            <div class="scan-f s-code rcv-find"><label for="rcvAddCode">貨號、條碼或名稱</label><input id="rcvAddCode" type="text" placeholder="貨號，或者打名搵" autocapitalize="characters" autocomplete="off" spellcheck="false" role="combobox" aria-controls="rcvSuggest" aria-autocomplete="list" aria-expanded="false">
               <ul id="rcvSuggest" class="suggest" role="listbox" aria-label="搵到嘅貨品" hidden></ul></div>
             <label class="scan-f s-qty"><span>數量</span><input id="rcvAddQty" type="number" inputmode="decimal" step="any" min="0" value="1"></label>
             <label class="scan-f s-price"><span>來價 ($)</span><input id="rcvAddCost" type="number" inputmode="decimal" step="any" min="0" placeholder="來價"></label>
+            <label class="scan-f s-disc"><span>折扣 (%)</span><input id="rcvAddDisc" type="number" inputmode="decimal" step="any" min="0" max="99.99" placeholder="0"></label>
             <label class="scan-f s-price"><span>總價 ($)</span><input id="rcvAddAmt" type="number" inputmode="decimal" step="any" min="0" placeholder="成行總數"></label>
             <button id="rcvAdd" class="btn" type="submit">加入</button>
           </div>
-          <p class="hint">打貨號按 <kbd>Enter</kbd>，打數量按 <kbd>Enter</kbd>，打來價按 <kbd>Enter</kbd> 就加入，同收銀一樣。單上只有成行總數？喺來價格撳 <kbd>Tab</kbd> 去「總價」打（例如 6 件共 220），每件來價自動計。唔記得貨號就打名，或者 <button id="rcvFind" class="linkbtn" type="button">按 <kbd>F7</kbd> 去「貨品」揀</button></p>
+          <p class="hint">貨號、數量、來價各按 <kbd>Enter</kbd> 就加入，同收銀一樣。來價之後撳 <kbd>Tab</kbd> 去「折扣 %」（20 即係減 20%，八折），再撳 <kbd>Tab</kbd> 去「總價」。來價、折扣、總價打其中兩格，第三格自動計：6 件、來價 50、總價 240，折扣就係 20%；只打總價就計每件來價。唔記得貨號就打名，或者 <button id="rcvFind" class="linkbtn" type="button">按 <kbd>F7</kbd> 去「貨品」揀</button></p>
           <p class="hint rcv-status" id="rcvStatus" aria-live="polite"></p>
         </form>
         <div class="cart rcv-cart">
@@ -4855,7 +4860,7 @@ function rcvBadge(x) {
 function rcvInfo(x) {
   const it = x.code && state.catalog.get(x.code); if (!it) return '';
   const s = num(it.stock), q = num(x.qty) || 0;
-  return `存量 ${s === null ? '未點' : qtyFmt(s)} → <strong>${qtyFmt(round3((s ?? 0) + q))}</strong> ${esc(it.unit || '')}${state.unlocked && num(it.cost) !== null ? ` · 現來價 ${money(num(it.cost))}` : ''}`;
+  return `存量 ${s === null ? '未點' : qtyFmt(s)} → <strong>${qtyFmt(round3((s ?? 0) + q))}</strong> ${esc(it.unit || '')}${state.unlocked && num(it.cost) !== null ? ` · 現來價 ${money(num(it.cost))}` : ''}${x.disc ? ` · 原價 ${money(x.list)}，折扣 ${qtyFmt(x.disc)}%` : ''}`;
 }
 // one line, built like a line on the till; a line read from a photo also shows what the note said and lets you change the match
 function rcvLineHtml(x, i) {
@@ -4927,7 +4932,7 @@ async function confirmReceive() {
     if (!chunkPatch.has(ch)) chunkPatch.set(ch, {});
     chunkPatch.get(ch)[x.code] = { ...(chunkPatch.get(ch)[x.code] || {}), ...patch };
     const id = newId();
-    linePatch[id] = { at, kind: 'in', pid, code: x.code, name: it.name || '', unit: it.unit || '', qty: q, cost: cost ?? num(it.cost), stockAfter: s, supplier: sup };
+    linePatch[id] = { at, kind: 'in', pid, code: x.code, name: it.name || '', unit: it.unit || '', qty: q, cost: cost ?? num(it.cost), stockAfter: s, supplier: sup, ...(x.disc ? { list: x.list, disc: x.disc } : {}) };
     state.lines.unshift({ id, ...linePatch[id] });
     total += q * (cost ?? num(it.cost) ?? 0);
     if (x.text) aliasPatch[aliasKey(sup, x.text)] = x.code;
@@ -7705,18 +7710,32 @@ function resetRcvBar() {
   state.rcvPick = null; hideRcvSuggest();
   $('#rcvAddCode').value = ''; $('#rcvAddQty').value = '1';
   const c = $('#rcvAddCost'); c.value = ''; c.placeholder = '來價';
-  $('#rcvAddAmt').value = ''; state.rcvAmtLast = false;
+  $('#rcvAddAmt').value = ''; $('#rcvAddDisc').value = ''; state.rcvEdits = [];
 }
-// 來價 and 總價 go together: whichever was typed last decides the other (總價 ÷ 數量 = 來價, 來價 × 數量 = 總價)
+// 來價, 折扣 % and 總價 work out each other: the two typed last decide the third (總價 = 數量 × 來價 less 折扣).
+// 來價 and 總價 typed: 折扣 is what makes them agree (6 × $50 but $240 → 20%). 總價 and 折扣: 來價 before the discount.
 const round4 = n => Math.round(n * 10000) / 10000;
-state.rcvAmtLast = false;
+state.rcvEdits = [];   // the boxes typed in, oldest first
+const RCV_BOX = { cost: '#rcvAddCost', disc: '#rcvAddDisc', amt: '#rcvAddAmt' };
 const rcvBarQty = () => $('#rcvAddQty').value.trim() === '' ? 1 : num($('#rcvAddQty').value);
+const rcvBox = k => { const v = $(RCV_BOX[k]).value.trim(); return v === '' ? null : num(v); };
+function rcvTarget() {
+  const e = state.rcvEdits.slice(-2);
+  return e.length === 2 ? ['cost', 'disc', 'amt'].find(k => !e.includes(k)) : e[0] === 'amt' ? 'cost' : 'amt';
+}
 function rcvBarLink(from) {
-  const q = rcvBarQty(), c = $('#rcvAddCost'), a = $('#rcvAddAmt');
-  if (from === 'amt') state.rcvAmtLast = true;
-  if (from === 'cost') state.rcvAmtLast = false;
-  if (state.rcvAmtLast) { const t = a.value.trim() === '' ? null : num(a.value); c.value = t !== null && q > 0 ? String(round4(t / q)) : ''; }
-  else { const k = c.value.trim() === '' ? null : num(c.value); a.value = k !== null && q > 0 ? String(Math.round(k * q * 100) / 100) : ''; }
+  if (RCV_BOX[from]) { state.rcvEdits = state.rcvEdits.filter(k => k !== from); if ($(RCV_BOX[from]).value.trim() !== '') state.rcvEdits.push(from); }
+  const q = rcvBarQty(), t = rcvTarget(), keep = state.rcvEdits.slice(-2);
+  // a box that was only worked out before, and is neither typed nor worked out now, is emptied
+  for (const k of Object.keys(RCV_BOX)) if (k !== t && !keep.includes(k)) $(RCV_BOX[k]).value = '';
+  const cost = rcvBox('cost'), d = rcvBox('disc') ?? 0, amt = rcvBox('amt');
+  let v = null;
+  if (q > 0) {
+    if (t === 'amt' && cost !== null && d >= 0 && d < 100) v = Math.round(q * cost * (1 - d / 100) * 100) / 100;
+    if (t === 'cost' && amt !== null && d >= 0 && d < 100) v = round4(amt / q / (1 - d / 100));
+    if (t === 'disc' && amt !== null && cost) { v = Math.round((1 - amt / (q * cost)) * 10000) / 100; if (!(v > 0)) v = null; }   // no discount when 總價 is not less
+  }
+  $(RCV_BOX[t]).value = v === null ? '' : String(v);
 }
 function rcvBarCode() {
   const S = state.rcvSug;
@@ -7727,7 +7746,7 @@ function setPickedRcv(code) {
   const it = state.catalog.get(code); if (!it) return;
   state.rcvPick = code; hideRcvSuggest();
   $('#rcvAddCode').value = code;
-  const c = $('#rcvAddCost'); c.value = ''; $('#rcvAddAmt').value = ''; state.rcvAmtLast = false;
+  const c = $('#rcvAddCost'); c.value = ''; $('#rcvAddAmt').value = ''; $('#rcvAddDisc').value = ''; state.rcvEdits = [];
   c.placeholder = state.unlocked && num(it.cost) !== null ? `上次 ${num(it.cost)}` : '來價';
   setRcvBusy(false, `${code} ${it.name || ''}${it.unit ? ' · ' + it.unit : ''} · 存量 ${num(it.stock) === null ? '未點' : qtyFmt(num(it.stock))}`);
   const q = $('#rcvAddQty'); q.value = '1'; q.focus(); q.select();
@@ -7741,13 +7760,20 @@ function addFromBar() {
   if (!code) { rcvNotFound(); return; }
   const it = state.catalog.get(code), q = $('#rcvAddQty').value.trim() === '' ? 1 : num($('#rcvAddQty').value);
   if (!(q > 0)) { setRcvBusy(false, '數量要大過 0。'); const b = $('#rcvAddQty'); b.focus(); b.select(); return; }
-  const typed = $('#rcvAddCost').value.trim(), amt = $('#rcvAddAmt').value.trim();
-  const cost = state.rcvAmtLast && amt !== '' && num(amt) !== null ? round4(num(amt) / q) : typed === '' ? (state.unlocked ? num(it.cost) : null) : num(typed);
+  rcvBarLink('qty');
+  const t = rcvTarget(), typed = rcvBox('cost'), amt = rcvBox('amt');
+  let d = rcvBox('disc') ?? 0;
+  if (t !== 'disc' && !(d >= 0 && d < 100)) { setRcvBusy(false, '折扣要喺 0 至 99.99 之間（20 即係減 20%）。'); const b = $('#rcvAddDisc'); b.focus(); b.select(); return; }
+  if (!(d > 0 && d < 100)) d = 0;
+  // the cost kept is what each piece costs after the discount: a typed 總價 ÷ 數量, else 來價 less the discount
+  const base = typed ?? (state.unlocked ? num(it.cost) : null);
+  const cost = amt !== null && t !== 'amt' ? round4(amt / q) : base === null ? null : round4(base * (1 - d / 100));
+  const list = d > 0 && cost !== null ? (typed ?? round4(cost / (1 - d / 100))) : null;
   const r = curRcv();
   // the same product at the same cost adds to its line, as on the till
   let i = r.rows.findIndex(x => x.code === code && !x.text && !x.scode && num(x.cost) === cost);
   if (i >= 0) r.rows[i].qty = round3((num(r.rows[i].qty) || 0) + q);
-  else { r.rows.push({ text: '', scode: '', qty: q, unit: it.unit || '', cost, amount: null, inc: true, code, how: 'picked', cands: [], cs: [] }); i = r.rows.length - 1; }
+  else { r.rows.push({ text: '', scode: '', qty: q, unit: it.unit || '', cost, amount: null, inc: true, code, how: 'picked', cands: [], cs: [], ...(list !== null ? { list, disc: d } : {}) }); i = r.rows.length - 1; }
   state.rcvFlash = i;
   resetRcvBar(); setRcvBusy(false, '');
   renderRcv();
@@ -7805,6 +7831,14 @@ $('#rcvAddCost').addEventListener('keydown', e => {
   if (!isEnter(e)) return;
   e.preventDefault(); addFromBar();
 });
+$('#rcvAddDisc').addEventListener('keydown', e => {
+  if (e.key === 'Escape') { e.preventDefault(); resetRcvBar(); setRcvBusy(false, ''); $('#rcvAddCode').focus(); return; }
+  if (!isEnter(e)) return;
+  e.preventDefault();
+  if (!state.rcvPick) { const code = rcvBarCode(); if (!code) { rcvNotFound(); return; } state.rcvPick = code; }
+  addFromBar();
+});
+$('#rcvAddDisc').addEventListener('input', () => rcvBarLink('disc'));
 $('#rcvAddAmt').addEventListener('keydown', e => {
   if (e.key === 'Escape') { e.preventDefault(); resetRcvBar(); setRcvBusy(false, ''); $('#rcvAddCode').focus(); return; }
   if (!isEnter(e)) return;
@@ -7842,6 +7876,7 @@ $('#rcvLines').addEventListener('input', e => {
   if (e.target.matches('[data-other]')) { x.other = e.target.value; const c = lookup(normCode(x.other)); x.code = c; x.how = 'picked'; li.classList.toggle('unmatched', !c); }
   if (e.target.matches('[data-qty]')) x.qty = num(e.target.value);
   if (e.target.matches('[data-cost]')) x.cost = num(e.target.value);
+  if (e.target.matches('[data-cost], [data-lamt]')) { delete x.list; delete x.disc; }
   // a total typed on the line: each piece costs the total ÷ the quantity
   if (e.target.matches('[data-lamt]')) {
     const t = e.target.value.trim() === '' ? null : num(e.target.value), q = num(x.qty) || 0;
