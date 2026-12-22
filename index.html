@@ -1512,7 +1512,7 @@ tr.rcpt.ret td { background: var(--pill-warning-bg); }
             <label class="scan-f s-price"><span>總價 ($)</span><input id="rcvAddAmt" type="number" inputmode="decimal" step="any" min="0" placeholder="成行總數"></label>
             <button id="rcvAdd" class="btn" type="submit">加入</button>
           </div>
-          <p class="hint">貨號、數量、來價各按 <kbd>Enter</kbd> 就加入，同收銀一樣。來價之後撳 <kbd>Tab</kbd> 去「折扣 %」（20 即係減 20%，八折），再撳 <kbd>Tab</kbd> 去「總價」。來價、折扣、總價打其中兩格，第三格自動計：6 件、來價 50、總價 240，折扣就係 20%；只打總價就計每件來價。唔記得貨號就打名，或者 <button id="rcvFind" class="linkbtn" type="button">按 <kbd>F7</kbd> 去「貨品」揀</button></p>
+          <p class="hint">貨號 → 數量 → 來價 → 折扣 % → 總價，每格按 <kbd>Enter</kbd> 去下一格，喺總價按 <kbd>Enter</kbd> 就加入（唔使填嘅格照按 <kbd>Enter</kbd>）。折扣 20 即係減 20%（八折）。來價、折扣、總價打其中兩格，第三格自動計：6 件、來價 50、總價 240，折扣就係 20%；只打總價就計每件來價。唔記得貨號就打名，或者 <button id="rcvFind" class="linkbtn" type="button">按 <kbd>F7</kbd> 去「貨品」揀</button></p>
           <p class="hint rcv-status" id="rcvStatus" aria-live="polite"></p>
         </form>
         <div class="cart rcv-cart">
@@ -7826,17 +7826,22 @@ $('#rcvAddQty').addEventListener('keydown', e => {
   if (!(q > 0)) { setRcvBusy(false, '數量要大過 0。'); $('#rcvAddQty').select(); return; }
   const c = $('#rcvAddCost'); c.focus(); c.select();
 });
+// Enter goes box to box: 來價 → 折扣 % → 總價; Enter on 總價 adds the line
 $('#rcvAddCost').addEventListener('keydown', e => {
   if (e.key === 'Escape') { e.preventDefault(); resetRcvBar(); setRcvBusy(false, ''); $('#rcvAddCode').focus(); return; }
   if (!isEnter(e)) return;
-  e.preventDefault(); addFromBar();
+  e.preventDefault();
+  if (!state.rcvPick) { const code = rcvBarCode(); if (!code) { rcvNotFound(); return; } state.rcvPick = code; }
+  const d = $('#rcvAddDisc'); d.focus(); d.select();
 });
 $('#rcvAddDisc').addEventListener('keydown', e => {
   if (e.key === 'Escape') { e.preventDefault(); resetRcvBar(); setRcvBusy(false, ''); $('#rcvAddCode').focus(); return; }
   if (!isEnter(e)) return;
   e.preventDefault();
   if (!state.rcvPick) { const code = rcvBarCode(); if (!code) { rcvNotFound(); return; } state.rcvPick = code; }
-  addFromBar();
+  const v = rcvBox('disc');
+  if (rcvTarget() !== 'disc' && v !== null && !(v >= 0 && v < 100)) { setRcvBusy(false, '折扣要喺 0 至 99.99 之間（20 即係減 20%）。'); $('#rcvAddDisc').select(); return; }
+  const a = $('#rcvAddAmt'); a.focus(); a.select();
 });
 $('#rcvAddDisc').addEventListener('input', () => rcvBarLink('disc'));
 $('#rcvAddAmt').addEventListener('keydown', e => {
