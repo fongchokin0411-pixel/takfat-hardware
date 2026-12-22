@@ -669,6 +669,11 @@ td .sub { display: block; margin-top: 2px; font-size: var(--fs-small); line-heig
 .rci .rl-match select { flex: 1 1 260px; min-width: 0; max-width: 100%; }
 .rci .rl-match input { flex: 0 1 160px; min-width: 0; }
 .rci.unmatched { background: var(--pill-warning-bg); }
+.rci { grid-template-columns: minmax(0, 1fr) auto auto auto 36px; }
+.rc-amt { display: flex; align-items: center; justify-content: flex-end; gap: 4px; font-size: 16px; font-weight: 400; color: var(--muted); white-space: nowrap; }
+.rc-amt input { width: 112px; height: 44px; font-size: 20px; font-weight: 700; text-align: right; font-variant-numeric: tabular-nums; color: var(--text); }
+@container cart (max-width: 760px) { .rci { grid-template-columns: auto auto minmax(0, 1fr) 36px; } }
+@container cart (max-width: 560px) { .rc-amt input { width: 92px; } }
 .rc-check { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 14px; }
 .rcv-cancel { justify-self: center; }
 @media (max-width: 1100px) { .slip-head { grid-template-columns: repeat(2, minmax(0, 1fr)); } .slip-head .photo-btn { grid-column: 1 / -1; justify-self: start; } }
@@ -1498,10 +1503,11 @@ tr.rcpt.ret td { background: var(--pill-warning-bg); }
             <div class="scan-f s-code rcv-find"><label for="rcvAddCode">貨號、條碼或名稱</label><input id="rcvAddCode" type="text" placeholder="輸入貨號，或者打名搵（例如 WD-40）" autocapitalize="characters" autocomplete="off" spellcheck="false" role="combobox" aria-controls="rcvSuggest" aria-autocomplete="list" aria-expanded="false">
               <ul id="rcvSuggest" class="suggest" role="listbox" aria-label="搵到嘅貨品" hidden></ul></div>
             <label class="scan-f s-qty"><span>數量</span><input id="rcvAddQty" type="number" inputmode="decimal" step="any" min="0" value="1"></label>
-            <label class="scan-f s-price"><span>來價 ($)</span><input id="rcvAddCost" type="number" inputmode="decimal" step="0.01" min="0" placeholder="來價"></label>
+            <label class="scan-f s-price"><span>來價 ($)</span><input id="rcvAddCost" type="number" inputmode="decimal" step="any" min="0" placeholder="來價"></label>
+            <label class="scan-f s-price"><span>總價 ($)</span><input id="rcvAddAmt" type="number" inputmode="decimal" step="any" min="0" placeholder="成行總數"></label>
             <button id="rcvAdd" class="btn" type="submit">加入</button>
           </div>
-          <p class="hint">打貨號按 <kbd>Enter</kbd>，打數量按 <kbd>Enter</kbd>，打來價按 <kbd>Enter</kbd> 就加入，同收銀一樣。唔記得貨號就打名，或者 <button id="rcvFind" class="linkbtn" type="button">按 <kbd>F7</kbd> 去「貨品」揀</button></p>
+          <p class="hint">打貨號按 <kbd>Enter</kbd>，打數量按 <kbd>Enter</kbd>，打來價按 <kbd>Enter</kbd> 就加入，同收銀一樣。單上只有成行總數？喺來價格撳 <kbd>Tab</kbd> 去「總價」打（例如 6 件共 220），每件來價自動計。唔記得貨號就打名，或者 <button id="rcvFind" class="linkbtn" type="button">按 <kbd>F7</kbd> 去「貨品」揀</button></p>
           <p class="hint rcv-status" id="rcvStatus" aria-live="polite"></p>
         </form>
         <div class="cart rcv-cart">
@@ -4863,8 +4869,8 @@ function rcvLineHtml(x, i) {
   return `<li class="ci rci${x.code ? '' : ' unmatched'}${i === state.rcvFlash ? ' flash' : ''}" data-i="${i}">
     <div class="ci-name">${it ? `<span class="tag">${esc(x.code)}</span> <span class="nm">${esc(it.name || '')}</span>` : '<span class="nm muted">未揀貨品</span>'}<div class="hint" data-info>${rcvInfo(x)}</div>${src}</div>
     <div class="ci-qty"><button type="button" data-dec aria-label="減一件"><svg class="i"><use href="#i-minus"/></svg></button><input type="number" data-qty inputmode="decimal" step="any" min="0" value="${esc(x.qty ?? '')}" aria-label="入貨數量"><button type="button" data-inc aria-label="加一件"><svg class="i"><use href="#i-plus"/></svg></button></div>
-    <label class="ci-price"><span class="muted">@ $</span><input type="number" data-cost inputmode="decimal" step="0.01" min="0" value="${esc(x.cost ?? '')}" aria-label="每件來價"></label>
-    <div class="ci-amt num" data-amt>${c === null ? '–' : money(q * c)}</div>
+    <label class="ci-price"><span class="muted">@ $</span><input type="number" data-cost inputmode="decimal" step="any" min="0" value="${esc(x.cost ?? '')}" aria-label="每件來價"></label>
+    <label class="ci-amt rc-amt"><span class="muted">共 $</span><input type="number" data-lamt inputmode="decimal" step="any" min="0" placeholder="總價" value="${c === null ? '' : Math.round(q * c * 100) / 100}" aria-label="成行總價"></label>
     <button type="button" class="ci-x" data-rm aria-label="刪走呢行"><svg class="i"><use href="#i-x"/></svg></button></li>`;
 }
 function renderRcv() {
@@ -7699,6 +7705,18 @@ function resetRcvBar() {
   state.rcvPick = null; hideRcvSuggest();
   $('#rcvAddCode').value = ''; $('#rcvAddQty').value = '1';
   const c = $('#rcvAddCost'); c.value = ''; c.placeholder = '來價';
+  $('#rcvAddAmt').value = ''; state.rcvAmtLast = false;
+}
+// 來價 and 總價 go together: whichever was typed last decides the other (總價 ÷ 數量 = 來價, 來價 × 數量 = 總價)
+const round4 = n => Math.round(n * 10000) / 10000;
+state.rcvAmtLast = false;
+const rcvBarQty = () => $('#rcvAddQty').value.trim() === '' ? 1 : num($('#rcvAddQty').value);
+function rcvBarLink(from) {
+  const q = rcvBarQty(), c = $('#rcvAddCost'), a = $('#rcvAddAmt');
+  if (from === 'amt') state.rcvAmtLast = true;
+  if (from === 'cost') state.rcvAmtLast = false;
+  if (state.rcvAmtLast) { const t = a.value.trim() === '' ? null : num(a.value); c.value = t !== null && q > 0 ? String(round4(t / q)) : ''; }
+  else { const k = c.value.trim() === '' ? null : num(c.value); a.value = k !== null && q > 0 ? String(Math.round(k * q * 100) / 100) : ''; }
 }
 function rcvBarCode() {
   const S = state.rcvSug;
@@ -7709,7 +7727,7 @@ function setPickedRcv(code) {
   const it = state.catalog.get(code); if (!it) return;
   state.rcvPick = code; hideRcvSuggest();
   $('#rcvAddCode').value = code;
-  const c = $('#rcvAddCost'); c.value = '';
+  const c = $('#rcvAddCost'); c.value = ''; $('#rcvAddAmt').value = ''; state.rcvAmtLast = false;
   c.placeholder = state.unlocked && num(it.cost) !== null ? `上次 ${num(it.cost)}` : '來價';
   setRcvBusy(false, `${code} ${it.name || ''}${it.unit ? ' · ' + it.unit : ''} · 存量 ${num(it.stock) === null ? '未點' : qtyFmt(num(it.stock))}`);
   const q = $('#rcvAddQty'); q.value = '1'; q.focus(); q.select();
@@ -7723,7 +7741,8 @@ function addFromBar() {
   if (!code) { rcvNotFound(); return; }
   const it = state.catalog.get(code), q = $('#rcvAddQty').value.trim() === '' ? 1 : num($('#rcvAddQty').value);
   if (!(q > 0)) { setRcvBusy(false, '數量要大過 0。'); const b = $('#rcvAddQty'); b.focus(); b.select(); return; }
-  const typed = $('#rcvAddCost').value.trim(), cost = typed === '' ? (state.unlocked ? num(it.cost) : null) : num(typed);
+  const typed = $('#rcvAddCost').value.trim(), amt = $('#rcvAddAmt').value.trim();
+  const cost = state.rcvAmtLast && amt !== '' && num(amt) !== null ? round4(num(amt) / q) : typed === '' ? (state.unlocked ? num(it.cost) : null) : num(typed);
   const r = curRcv();
   // the same product at the same cost adds to its line, as on the till
   let i = r.rows.findIndex(x => x.code === code && !x.text && !x.scode && num(x.cost) === cost);
@@ -7786,6 +7805,16 @@ $('#rcvAddCost').addEventListener('keydown', e => {
   if (!isEnter(e)) return;
   e.preventDefault(); addFromBar();
 });
+$('#rcvAddAmt').addEventListener('keydown', e => {
+  if (e.key === 'Escape') { e.preventDefault(); resetRcvBar(); setRcvBusy(false, ''); $('#rcvAddCode').focus(); return; }
+  if (!isEnter(e)) return;
+  e.preventDefault();
+  if (!state.rcvPick) { const code = rcvBarCode(); if (!code) { rcvNotFound(); return; } state.rcvPick = code; }
+  addFromBar();
+});
+$('#rcvAddCost').addEventListener('input', () => rcvBarLink('cost'));
+$('#rcvAddAmt').addEventListener('input', () => rcvBarLink('amt'));
+$('#rcvAddQty').addEventListener('input', () => rcvBarLink('qty'));
 // the note's details: Enter moves 供應商 → 單號 → 日期 → 總數 → the item box
 $('#rcvReview').addEventListener('keydown', e => {
   if (e.target.id === 'rcvRef' && isEnter(e) && (checkRcvRef(), state.rcvRefBad)) { e.preventDefault(); e.target.select(); toast($('#rcvRefMsg').textContent, true); return; }
@@ -7813,8 +7842,14 @@ $('#rcvLines').addEventListener('input', e => {
   if (e.target.matches('[data-other]')) { x.other = e.target.value; const c = lookup(normCode(x.other)); x.code = c; x.how = 'picked'; li.classList.toggle('unmatched', !c); }
   if (e.target.matches('[data-qty]')) x.qty = num(e.target.value);
   if (e.target.matches('[data-cost]')) x.cost = num(e.target.value);
-  const c = num(x.cost);
-  li.querySelector('[data-amt]').textContent = c === null ? '–' : money((num(x.qty) || 0) * c);
+  // a total typed on the line: each piece costs the total ÷ the quantity
+  if (e.target.matches('[data-lamt]')) {
+    const t = e.target.value.trim() === '' ? null : num(e.target.value), q = num(x.qty) || 0;
+    x.cost = t !== null && q > 0 ? round4(t / q) : null;
+    li.querySelector('[data-cost]').value = x.cost ?? '';
+  }
+  const c = num(x.cost), la = li.querySelector('[data-lamt]');
+  if (la && e.target !== la) la.value = c === null ? '' : Math.round((num(x.qty) || 0) * c * 100) / 100;
   li.querySelector('[data-info]').innerHTML = rcvInfo(x);
   renderRcvSum();
 });
@@ -7823,7 +7858,7 @@ $('#rcvLines').addEventListener('keydown', e => {
   if (e.key === 'Escape') { e.preventDefault(); $('#rcvAddCode').focus(); return; }
   if (!isEnter(e)) return;
   if (e.target.matches('[data-qty]')) { e.preventDefault(); const c = li.querySelector('[data-cost]'); c.focus(); c.select(); }
-  else if (e.target.matches('[data-cost]')) { e.preventDefault(); $('#rcvAddCode').focus(); }
+  else if (e.target.matches('[data-cost], [data-lamt]')) { e.preventDefault(); $('#rcvAddCode').focus(); }
   else if (e.target.matches('[data-other]')) { e.preventDefault(); renderRcv(); }
 });
 $('#rcvToday').addEventListener('click', e => { const b = e.target.closest('[data-vp]'); if (b) askVoidGroup(b.dataset.vp); });
