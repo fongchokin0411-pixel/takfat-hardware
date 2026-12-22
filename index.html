@@ -294,9 +294,9 @@ tr.inr td:first-child { border-top-color: transparent; }
 tr.grp td .muted { margin-left: 8px; }
 /* 貨品: every product in code order, drawn a screenful at a time; one fixed row height so a code's place is known */
 .prodlist { overflow: auto; overflow-anchor: none; min-height: 320px; outline: none; }
-.prodlist table { table-layout: fixed; min-width: 900px; }
-.prodlist .c-code { width: 112px; } .prodlist .c-short { width: 76px; } .prodlist .c-type { width: 88px; }
-.prodlist .c-money { width: 104px; } .prodlist .c-recent { width: 142px; } .prodlist .c-pct { width: 66px; } .prodlist .c-stock { width: 76px; } .prodlist .c-act { width: 140px; }   /* money fits $43,000.00 */
+.prodlist table { table-layout: fixed; min-width: 1000px; }
+.prodlist .c-code { width: 112px; } .prodlist .c-short { width: 72px; } .prodlist .c-type { width: 80px; }
+.prodlist .c-money { width: 100px; } .prodlist .c-recent { width: 128px; } .prodlist .c-pct { width: 60px; } .prodlist .c-stock { width: 68px; } .prodlist .c-act { width: 128px; }   /* money fits $43,000.00 */
 .prodlist tbody td.short { padding-inline: 6px; }
 .short-in { width: 100%; height: 30px; padding: 0 8px; font: 500 13px/1 var(--mono); text-transform: uppercase; letter-spacing: .02em; }
 .short-in::placeholder { text-transform: none; }
@@ -1608,7 +1608,7 @@ tr.rcpt.ret td { background: var(--pill-warning-bg); }
       <div class="card pinfo" id="pInfo" aria-live="polite"></div>
       <div class="table-wrap prodlist" id="pWrap" tabindex="0" aria-label="貨品列表，按 Enter 將揀選嘅貨品加入收銀單">
         <table>
-          <thead><tr><th class="c-code">貨號</th><th>貨品名稱</th><th class="r c-money">零售價</th><th class="r c-stock">存量</th><th class="c-short" title="收銀打簡碼就會加入呢件貨品">簡碼</th><th class="c-type">類別</th><th class="r priv c-money">來價</th><th class="r priv c-recent">最近來價</th><th class="r priv c-pct">毛利率</th><th class="c-act"><span class="sr-only">動作</span></th></tr></thead>
+          <thead><tr><th class="c-code">貨號</th><th>貨品名稱</th><th class="r c-money">零售價</th><th class="r c-stock">存量</th><th class="c-short" title="收銀打簡碼就會加入呢件貨品">簡碼</th><th class="c-type">類別</th><th class="r priv c-money">來價</th><th class="r priv c-money" title="每次入貨嘅加權平均：總入貨成本 ÷ 總入貨數量">平均來價</th><th class="r priv c-recent">最近來價</th><th class="r priv c-pct">毛利率</th><th class="c-act"><span class="sr-only">動作</span></th></tr></thead>
           <tbody id="pBody"></tbody>
         </table>
       </div>
@@ -3746,7 +3746,7 @@ function productRow(code, i) {
   const short = state.canWrite ? `<input class="short-in" data-short="${esc(code)}" value="${esc(it.short || '')}" maxlength="12" autocomplete="off" spellcheck="false" aria-label="${esc(code)} 嘅簡碼">` : esc(it.short || '');
   return `<tr data-code="${esc(code)}" aria-selected="${sel}"${cls ? ` class="${cls}"` : ''}><td><span class="tag">${esc(code)}</span></td><td class="nm" title="${esc(it.name)}${it.brand ? ' · ' + esc(it.brand) : ''}">${esc(it.name)}${it.unit ? ` <span class="muted">/ ${esc(it.unit)}</span>` : ''}</td>
     <td class="r">${p === null ? '<span class="chip warn">未有</span>' : money(p)}</td><td class="r">${stockCell(it.stock)}</td><td class="short">${short}</td><td>${esc(it.type)}</td>
-    <td class="r priv">${c === null ? '<span class="chip warn">未有</span>' : money(c)}</td><td class="r priv">${recent}</td>
+    <td class="r priv">${c === null ? '<span class="chip warn">未有</span>' : money(c)}</td><td class="r priv"${st.n ? ` title="${st.n} 次入貨"` : ''}>${!state.puIdx ? '<span class="muted">…</span>' : st.avg === null ? '<span class="muted">–</span>' : money(st.avg)}</td><td class="r priv">${recent}</td>
     <td class="r priv ${c !== null && p !== null && p < c ? 'loss' : ''}">${margin}</td>
     <td class="act"><button class="linkbtn" data-detail="${esc(code)}" type="button">詳細</button>${state.canWrite ? `<button class="linkbtn" data-recv="${esc(code)}" type="button">入貨</button><button class="linkbtn" data-prod="${esc(code)}" type="button">修改</button>` : ''}</td></tr>`;
 }
@@ -4042,6 +4042,9 @@ function renderPDetail() {
   const live = recs.filter(r => !r.void);
   const lastSale = live.find(r => r.kind === 'sale'), lastIn = live.find(r => r.kind === 'in');
   const firstSale = [...live].reverse().find(r => r.kind === 'sale'), firstIn = [...live].reverse().find(r => r.kind === 'in');
+  // 平均來價: every 入貨 with a cost, weighted by how many came in
+  const ins = live.filter(r => r.kind === 'in' && r.cost !== null && r.qty > 0), inQ = ins.reduce((t, r) => t + r.qty, 0);
+  const avgIn = inQ ? ins.reduce((t, r) => t + r.qty * r.cost, 0) / inQ : null;
   // the same 12 months and average as the bars; how long the stock lasts at that pace
   const st = soldStats(code), q12 = st ? st.total : null, perMonth = st ? st.avg : null;
   const avgTxt = perMonth === null ? '' : perMonth >= 10 ? String(Math.round(perMonth)) : qtyFmt(Math.round(perMonth * 10) / 10);
@@ -4054,6 +4057,7 @@ function renderPDetail() {
   const kpis = `<div class="kpis pd-kpis">${kpi('存量', s === null ? '未點' : qtyFmt(s) + ' ' + unit, `<span class="priv">${s !== null && c !== null ? '存貨值 ' + money(s * c) : ''}</span>`)}
       ${kpi('零售價', p === null ? '未有' : money(p), state.unlocked && c !== null && p ? '毛利率 ' + Math.round((p - c) / p * 100) + '%' : '')}
       ${kpi('來價', c === null ? '未有' : money(c), lastIn && lastIn.cost !== null ? `最近 ${money(lastIn.cost)}（${shortDay(lastIn.day)}）` : '', 'priv')}
+      ${kpi('平均來價', avgIn === null ? '–' : money(avgIn), ins.length ? `${ins.length} 次入貨 · 共 ${qtyFmt(round3(inQ))} ${unit}` : '未有入貨紀錄', 'priv')}
       ${kpi('近 12 個月賣出', q12 === null ? '…' : qtyFmt(q12) + ' ' + unit, avgTxt ? `平均每月 ${avgTxt}` : '')}
       ${kpi('最後賣出', lastSale ? shortDay(lastSale.day) : '–', lastSale ? `${timeOf(lastSale.at)} · 第 ${esc(lastSale.no ?? '–')} 單` : '呢個系統未有賣出')}
       ${kpi('最後入貨', lastIn ? shortDay(lastIn.day) : '–', lastIn ? esc(lastIn.supplier || '逐件入貨') : '呢個系統未有入貨')}
