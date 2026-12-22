@@ -669,6 +669,10 @@ td .sub { display: block; margin-top: 2px; font-size: var(--fs-small); line-heig
 .rci .rl-match select { flex: 1 1 260px; min-width: 0; max-width: 100%; }
 .rci .rl-match input { flex: 0 1 160px; min-width: 0; }
 .rci.unmatched { background: var(--pill-warning-bg); }
+.linkbtn.kpi-link { font: inherit; color: inherit; padding: 0; text-decoration-thickness: 1px; }
+.prodlist .linkbtn.num { font-size: inherit; font-weight: 400; }
+table.precs tfoot td { border-top: 1px solid var(--border); background: var(--well); font-weight: 500; }
+table.precs tbody td:nth-child(-n+3) { white-space: nowrap; }
 .rci { grid-template-columns: minmax(0, 1fr) auto auto auto 36px; }
 #rcvScan .rcv-find { flex-basis: 180px; }
 #rcvScan .scan-f.s-price { flex-basis: 112px; }
@@ -3746,7 +3750,7 @@ function productRow(code, i) {
   const short = state.canWrite ? `<input class="short-in" data-short="${esc(code)}" value="${esc(it.short || '')}" maxlength="12" autocomplete="off" spellcheck="false" aria-label="${esc(code)} 嘅簡碼">` : esc(it.short || '');
   return `<tr data-code="${esc(code)}" aria-selected="${sel}"${cls ? ` class="${cls}"` : ''}><td><span class="tag">${esc(code)}</span></td><td class="nm" title="${esc(it.name)}${it.brand ? ' · ' + esc(it.brand) : ''}">${esc(it.name)}${it.unit ? ` <span class="muted">/ ${esc(it.unit)}</span>` : ''}</td>
     <td class="r">${p === null ? '<span class="chip warn">未有</span>' : money(p)}</td><td class="r">${stockCell(it.stock)}</td><td class="short">${short}</td><td>${esc(it.type)}</td>
-    <td class="r priv">${c === null ? '<span class="chip warn">未有</span>' : money(c)}</td><td class="r priv"${st.n ? ` title="${st.n} 次入貨"` : ''}>${!state.puIdx ? '<span class="muted">…</span>' : st.avg === null ? '<span class="muted">–</span>' : money(st.avg)}</td><td class="r priv">${recent}</td>
+    <td class="r priv">${c === null ? '<span class="chip warn">未有</span>' : money(c)}</td><td class="r priv">${!state.puIdx ? '<span class="muted">…</span>' : st.n ? `<button class="linkbtn num" data-precs="${esc(code)}" type="button" title="${st.n} 次入貨 · 撳一下睇入貨紀錄">${st.avg === null ? '未有' : money(st.avg)}</button>` : '<span class="muted">–</span>'}</td><td class="r priv">${recent}</td>
     <td class="r priv ${c !== null && p !== null && p < c ? 'loss' : ''}">${margin}</td>
     <td class="act"><button class="linkbtn" data-detail="${esc(code)}" type="button">詳細</button>${state.canWrite ? `<button class="linkbtn" data-recv="${esc(code)}" type="button">入貨</button><button class="linkbtn" data-prod="${esc(code)}" type="button">修改</button>` : ''}</td></tr>`;
 }
@@ -3873,7 +3877,7 @@ async function loadPuIndex(force) {
       const pu = l.pid ? pus[l.pid] : null;
       if (pu && pu.void) continue;
       if (!by.has(l.code)) by.set(l.code, []);
-      by.get(l.code).push({ day: d.day, id, at: String(l.at || ''), qty: num(l.qty) || 0, cost: num(l.cost), supplier: String(l.supplier || (pu && pu.supplier) || '').trim(), ref: (pu && pu.ref) || '', pid: l.pid || null });
+      by.get(l.code).push({ day: d.day, id, at: String(l.at || ''), qty: num(l.qty) || 0, cost: num(l.cost), list: num(l.list), disc: num(l.disc), supplier: String(l.supplier || (pu && pu.supplier) || '').trim(), ref: (pu && pu.ref) || '', pid: l.pid || null });
     }
   }
   for (const list of by.values()) list.sort((a, b) => b.at.localeCompare(a.at));
@@ -3921,7 +3925,7 @@ function renderPInfo() {
       <span class="muted">${[it.brand, it.type, it.unit].filter(Boolean).map(esc).join(' · ')}${it.supplier ? `${it.brand || it.type || it.unit ? ' · ' : ''}供應商 ${esc(it.supplier)}` : ''}</span>
       <span class="muted">${it.short ? `簡碼 ${esc(it.short)}` : '未有簡碼'}</span>
       <span><button class="btn small" data-detail="${esc(code)}" type="button">詳細資料</button></span></div>
-    <div class="pi-figs">${fig('來價', c === null ? '未有' : money(c), '貨品資料', 'priv')}${fig('平均來價', st.avg === null ? '–' : money(st.avg), st.n ? `${st.n} 次入貨` : '未有入貨紀錄', 'priv')}${fig('最近來價', st.lastCost === null ? '–' : money(st.lastCost), st.lastCostDay ? shortDay(st.lastCostDay) : '', 'priv')}${fig('零售價', p === null ? '未有' : money(p), state.unlocked && c !== null && p ? '毛利率 ' + Math.round((p - c) / p * 100) + '%' : '')}${fig('存量', it.stock === null || it.stock === undefined ? '未點' : qtyFmt(num(it.stock)), esc(it.unit || ''))}</div>
+    <div class="pi-figs">${fig('來價', c === null ? '未有' : money(c), '貨品資料', 'priv')}${fig('平均來價', !st.n ? '–' : `<button class="linkbtn kpi-link" data-precs="${esc(code)}" type="button">${st.avg === null ? '未有' : money(st.avg)}</button>`, st.n ? `${st.n} 次入貨` : '未有入貨紀錄', 'priv')}${fig('最近來價', st.lastCost === null ? '–' : money(st.lastCost), st.lastCostDay ? shortDay(st.lastCostDay) : '', 'priv')}${fig('零售價', p === null ? '未有' : money(p), state.unlocked && c !== null && p ? '毛利率 ' + Math.round((p - c) / p * 100) + '%' : '')}${fig('存量', it.stock === null || it.stock === undefined ? '未點' : qtyFmt(num(it.stock)), esc(it.unit || ''))}</div>
     <div class="pi-recs"><div class="pi-rh"><span>入貨紀錄</span>${st.n ? `<button class="linkbtn" data-precs="${esc(code)}" type="button">全部 ${st.n} 次</button>` : ''}</div>
       ${!state.puIdx ? '<p class="hint">讀緊入貨紀錄…</p>' : recs ? `<ul>${recs}</ul>` : '<p class="hint">喺呢個系統未有入貨紀錄。</p>'}</div>
     ${soldHtml(code, it)}`;
@@ -4057,7 +4061,7 @@ function renderPDetail() {
   const kpis = `<div class="kpis pd-kpis">${kpi('存量', s === null ? '未點' : qtyFmt(s) + ' ' + unit, `<span class="priv">${s !== null && c !== null ? '存貨值 ' + money(s * c) : ''}</span>`)}
       ${kpi('零售價', p === null ? '未有' : money(p), state.unlocked && c !== null && p ? '毛利率 ' + Math.round((p - c) / p * 100) + '%' : '')}
       ${kpi('來價', c === null ? '未有' : money(c), lastIn && lastIn.cost !== null ? `最近 ${money(lastIn.cost)}（${shortDay(lastIn.day)}）` : '', 'priv')}
-      ${kpi('平均來價', avgIn === null ? '–' : money(avgIn), ins.length ? `${ins.length} 次入貨 · 共 ${qtyFmt(round3(inQ))} ${unit}` : '未有入貨紀錄', 'priv')}
+      ${kpi('平均來價', avgIn === null ? '–' : `<button class="linkbtn kpi-link" data-precs="${esc(code)}" type="button">${money(avgIn)}</button>`, ins.length ? `${ins.length} 次入貨 · 共 ${qtyFmt(round3(inQ))} ${unit}` : '未有入貨紀錄', 'priv')}
       ${kpi('近 12 個月賣出', q12 === null ? '…' : qtyFmt(q12) + ' ' + unit, avgTxt ? `平均每月 ${avgTxt}` : '')}
       ${kpi('最後賣出', lastSale ? shortDay(lastSale.day) : '–', lastSale ? `${timeOf(lastSale.at)} · 第 ${esc(lastSale.no ?? '–')} 單` : '呢個系統未有賣出')}
       ${kpi('最後入貨', lastIn ? shortDay(lastIn.day) : '–', lastIn ? esc(lastIn.supplier || '逐件入貨') : '呢個系統未有入貨')}
@@ -4135,9 +4139,16 @@ document.addEventListener('keydown', e => {
 });
 function openProductRecords(code) {
   const it = state.catalog.get(code); if (!it) return;
-  const st = puStats(code);
-  openModal(`入貨紀錄 · ${code}`, `<p class="hint">${esc(it.name)} · 共 ${st.n} 次，${qtyFmt(round3(st.qty))} ${esc(it.unit || '')}<span class="priv">${st.avg === null ? '' : ' · 平均來價 ' + money(st.avg)}</span></p>
-    <div class="table-wrap"><table><thead><tr><th>日期</th><th>供應商</th><th>單號</th><th class="r">數量</th><th class="r priv">每件來價</th><th></th></tr></thead><tbody>${st.list.map(r => `<tr><td class="num">${shortDay(r.day)}</td><td>${esc(r.supplier || '未填供應商')}</td><td>${esc(r.ref)}</td><td class="r">${qtyFmt(r.qty)}</td><td class="r priv">${r.cost === null ? '–' : money(r.cost)}</td><td class="act">${state.canWrite ? `<button class="linkbtn" data-pe="${esc(r.day)}|${esc(r.id)}" type="button">修改</button>` : ''}</td></tr>`).join('')}</tbody></table></div>`, async () => {}, { ok: '關閉' });
+  const st = puStats(code), unit = esc(it.unit || '');
+  // the average: the deliveries with a cost, total cost ÷ total quantity
+  const priced = st.list.filter(r => r.cost !== null && r.qty > 0), pq = round3(priced.reduce((t, r) => t + r.qty, 0)), pc = priced.reduce((t, r) => t + r.qty * r.cost, 0);
+  const noCost = st.list.length - priced.length;
+  const rows = st.list.map(r => `<tr><td class="num">${shortDay(r.day)}</td><td>${esc(r.supplier || '未填供應商')}</td><td>${esc(r.ref)}</td><td class="r">${qtyFmt(r.qty)}</td>
+    <td class="r priv">${r.cost === null ? '<span class="muted">未有</span>' : money(r.cost)}${r.disc ? `<div class="hint">原價 ${money(r.list)} · 折扣 ${qtyFmt(r.disc)}%</div>` : ''}</td><td class="r priv">${r.cost === null ? '–' : money(r.qty * r.cost)}</td>
+    <td class="act">${state.canWrite ? `<button class="linkbtn" data-pe="${esc(r.day)}|${esc(r.id)}" type="button">修改</button>` : ''}</td></tr>`).join('');
+  const foot = priced.length ? `<tfoot class="priv"><tr><td colspan="3">合共${noCost ? `（${noCost} 次未有來價，唔計）` : ''}</td><td class="r">${qtyFmt(pq)}</td><td class="r"><strong>平均 ${money(st.avg)}</strong></td><td class="r">${money(pc)}</td><td></td></tr></tfoot>` : '';
+  openModal(`入貨紀錄 · ${code}`, `<p class="hint">${esc(it.name)} · 共 ${st.n} 次，${qtyFmt(round3(st.qty))} ${unit}<span class="priv">${st.avg === null ? '' : ` · 平均來價 <strong>${money(st.avg)}</strong>（總成本 ${money(pc)} ÷ ${qtyFmt(pq)} ${unit}）`} · 現時來價 ${num(it.cost) === null ? '未有' : money(num(it.cost))}</span></p>
+    ${st.list.length ? `<div class="table-wrap"><table class="precs"><thead><tr><th>日期</th><th>供應商</th><th>單號</th><th class="r">數量</th><th class="r priv">每件來價</th><th class="r priv">總數</th><th></th></tr></thead><tbody>${rows}</tbody>${foot}</table></div>` : '<p>呢個系統未有呢件貨嘅入貨紀錄。</p>'}`, async () => {}, { ok: '關閉' });
 }
 
 /* fixing a stock-in record after the delivery note was entered: stock, the product's cost and the note's total follow */
@@ -6054,7 +6065,8 @@ function openModal(title, html, onSubmit, opts = {}) {
   state.modal = { onSubmit, extra: opts.extra };
   $('#modal').hidden = false;
   const first = $('#modalBody').querySelector('input:not([readonly]), select');
-  first && first.focus();
+  // a window with nothing to type in takes the focus itself, so Esc closes it (its OK button is not pressed by a stray Enter)
+  if (first) first.focus(); else { const m = $('#modal'); m.tabIndex = -1; m.focus({ preventScroll: true }); }
 }
 function closeModal() { $('#modal').hidden = true; state.modal = null; if (!$('#view-sell').hidden) $('#scan').focus(); }
 let toastTimer;
@@ -7960,6 +7972,7 @@ $('#pChips').addEventListener('click', e => {
 });
 $('#addProduct').addEventListener('click', () => openProduct(null));
 $('#pBody').addEventListener('click', e => {
+  const pr = e.target.closest('[data-precs]'); if (pr) { selectProduct(pr.dataset.precs, false); return; }   // the window opens from the page's own handler
   const ed = e.target.closest('[data-prod]'), rc = e.target.closest('[data-recv]'), dt = e.target.closest('[data-detail]'), tr = e.target.closest('tr[data-code]');
   if (dt) { selectProduct(dt.dataset.detail, false); openPDetail(dt.dataset.detail); return; }
   if (ed) openProduct(ed.dataset.prod);
