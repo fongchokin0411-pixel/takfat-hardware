@@ -1683,9 +1683,9 @@ tr.rcpt.ret td { background: var(--pill-warning-bg); }
         <div class="card">
           <div class="card-head"><h2>需要補貨</h2><div class="actions"><div class="seg" id="aGroup" role="group" aria-label="分組"><button class="fchip" type="button" data-g="none" aria-pressed="true">唔分</button><button class="fchip" type="button" data-g="time" aria-pressed="false">按時間</button><button class="fchip" type="button" data-g="type" aria-pressed="false">按類別</button><button class="fchip" type="button" data-g="sup" aria-pressed="false">按供應商</button></div><select id="aSup" aria-label="供應商"><option value="">所有供應商</option></select><button id="aExport" class="btn" type="button">匯出補貨單 CSV</button></div></div>
           <div class="table-wrap"><table>
-            <thead><tr><th>貨號</th><th>貨品</th><th>供應商</th><th>類別</th><th class="r">每月賣</th><th class="r">存量</th><th class="r">夠賣</th><th class="r">預計賣晒</th><th class="r">建議入貨</th></tr></thead>
+            <thead><tr><th>貨號</th><th>貨品</th><th>供應商</th><th>類別</th><th class="r">每月賣</th><th class="r">存量</th><th class="r">夠賣</th><th class="r">賣晒日子</th><th class="r">建議入貨</th></tr></thead>
             <tbody id="aRestock"></tbody></table></div>
-          <p class="hint">按最近嘅每月平均銷量計，存貨夠賣唔到 30 日就會列出；「預計賣晒」係照呢個銷量計出嚟嘅日子。建議入貨量係夠賣 60 日嘅數量。上面揀「唔分」、「按時間」、「按類別」或者「按供應商」分組，部電腦會記住；匯出嘅 CSV 都會跟住分。</p>
+          <p class="hint">按最近嘅每月平均銷量計，存貨夠賣唔到 30 日就會列出；「賣晒日子」：未賣晒嘅係照呢個銷量計出嚟嘅日子，已經賣斷嘅係賣斷嗰日。建議入貨量係夠賣 60 日嘅數量。上面揀「唔分」、「按時間」（每個賣晒日子一組）、「按類別」或者「按供應商」分組，部電腦會記住；匯出嘅 CSV 都會跟住分。</p>
         </div>
         <div class="card">
           <h2>銷量排行（近 12 個月）</h2>
@@ -5700,6 +5700,19 @@ async function loadAnalysis(force) {
     const q = num(l.qty) || 0; e.q[idx] += q; e.a[idx] += q * (num(l.price) || 0);
     if (!firstNew || d.day < firstNew) firstNew = d.day;
   }
+  // the day each product ran out: the first record after its last one that left stock, that took the stock to 0 or below
+  const moves = new Map();
+  for (const d of days) for (const l of Object.values(d.lines || {})) {
+    if (!l || l.void || l.stockAfter === null || l.stockAfter === undefined || num(l.stockAfter) === null) continue;
+    if (!moves.has(l.code)) moves.set(l.code, []);
+    moves.get(l.code).push({ at: String(l.at || ''), day: d.day, s: num(l.stockAfter) });
+  }
+  const soldOutDay = code => {
+    const m = moves.get(code); if (!m) return '';
+    m.sort((a, b) => a.at.localeCompare(b.at));
+    let i = m.length - 1; while (i >= 0 && m[i].s <= 0) i--;
+    return i < m.length - 1 ? m[i + 1].day : '';
+  };
   const hist = new Map();
   for (const h of hdocs) for (const [c, it] of Object.entries(h.items || {})) hist.set(c, it);
   const hasHist = hist.size > 0;
@@ -5728,7 +5741,7 @@ async function loadAnalysis(force) {
     const cover = rate > 0 ? stock / rate : Infinity;
     const trend = hasHist && priorQ > 0 ? (recentQ / recentDays) / (priorQ / priorDays) : null;
     const need = rate > 0 && cover < 30 ? Math.max(1, Math.ceil(rate * 60 - Math.max(0, stock))) : 0;
-    rows.push({ code, it, q12, a12, recentQ, rate, cover, trend, profit: cost !== null ? a12 - q12 * cost : null, need, stock });
+    rows.push({ code, it, q12, a12, recentQ, rate, cover, trend, profit: cost !== null ? a12 - q12 * cost : null, need, stock, outDay: stock <= 0 ? soldOutDay(code) : '' });
   }
   state.analysis = { rows, dead, ignored, hasHist, info, coverage, days: days.length };
   renderAnalysis();
@@ -5748,20 +5761,26 @@ const runOutDay = r => r.stock <= 0 || !Number.isFinite(r.cover) ? '' : addDays(
 function restockGroups(rs, g) {
   if (g === 'none') return [{ label: '', rows: rs }];
   const T = state.today, by = new Map();
-  const keyOf = r => g === 'time' ? (r.stock <= 0 ? 0 : r.cover < 7 ? 1 : r.cover < 14 ? 2 : 3)
+  // 按時間: one group per date — the day it sold out (oldest first; unknown first of all), then the day it is expected to
+  const keyOf = r => g === 'time' ? (r.stock <= 0 ? (r.outDay ? '1' + r.outDay : '0') : '2' + runOutDay(r))
     : String((g === 'type' ? r.it.type : r.it.supplier) || '').trim();
   for (const r of rs) { const k = keyOf(r); if (!by.has(k)) by.set(k, []); by.get(k).push(r); }
-  const span = (a, b) => `${shortDay(addDays(T, a))} 至 ${shortDay(addDays(T, b))}`;
-  const timeLabel = ['已經賣斷', `7 日內賣晒（${span(0, 6)}）`, `8 至 14 日內賣晒（${span(7, 13)}）`, `15 至 30 日內賣晒（${span(14, 29)}）`];
-  const groups = [...by].map(([k, rows]) => ({ k, rows, label: g === 'time' ? timeLabel[k] : k || (g === 'type' ? '未分類' : '未有供應商') }));
-  // time in order; 類別 and 供應商 by name, with the ones that have none last
-  return groups.sort((a, b) => g === 'time' ? a.k - b.k : (!a.k) - (!b.k) || a.k.localeCompare(b.k, 'zh-Hant'));
+  const gap = d => Math.round((parseDay(d) - parseDay(T)) / 864e5);
+  const timeLabel = k => {
+    if (k === '0') return '已經賣斷（賣斷日子唔知）';
+    const d = k.slice(1), n = gap(d);
+    return k[0] === '1' ? `${dayLabel(d)} 賣斷（${n === 0 ? '今日' : -n === 1 ? '尋日' : -n + ' 日前'}）`
+      : `${dayLabel(d)} 預計賣晒（${n === 0 ? '今日' : n === 1 ? '聽日' : n + ' 日後'}）`;
+  };
+  const groups = [...by].map(([k, rows]) => ({ k, rows, label: g === 'time' ? timeLabel(k) : k || (g === 'type' ? '未分類' : '未有供應商') }));
+  // time in date order; 類別 and 供應商 by name, with the ones that have none last
+  return groups.sort((a, b) => g === 'time' ? a.k.localeCompare(b.k) : (!a.k) - (!b.k) || a.k.localeCompare(b.k, 'zh-Hant'));
 }
 function restockRowHtml(r) {
   const out = runOutDay(r);
   return `<tr><td><span class="tag">${esc(r.code)}</span></td><td class="nm">${esc(r.it.name)}</td><td>${esc(r.it.supplier || '')}</td><td>${esc(r.it.type || '')}</td>
     <td class="r">${qtyFmt(Math.round(r.rate * 30 * 10) / 10)}</td><td class="r">${stockCell(r.stock)}</td><td class="r">${coverTxt(r.cover, r.stock)}</td>
-    <td class="r num">${r.stock <= 0 ? '<span class="muted">已賣斷</span>' : out ? shortDay(out) : '–'}</td><td class="r"><strong>${qtyFmt(r.need)}</strong> ${esc(r.it.unit || '')}</td></tr>`;
+    <td class="r num">${r.stock <= 0 ? `<span class="muted">${r.outDay ? shortDay(r.outDay) + ' 賣斷' : '已賣斷'}</span>` : out ? shortDay(out) : '–'}</td><td class="r"><strong>${qtyFmt(r.need)}</strong> ${esc(r.it.unit || '')}</td></tr>`;
 }
 function renderRestock(rs) {
   const g = aGroupOf();
@@ -5773,7 +5792,7 @@ function renderRestock(rs) {
     if (grp.label) {
       const known = grp.rows.filter(r => num(r.it.cost) !== null), miss = grp.rows.length - known.length;
       const cost = known.reduce((t, r) => t + r.need * num(r.it.cost), 0);
-      html += `<tr class="grp"><td colspan="9"><strong>${esc(grp.label)}</strong><span class="muted">${grp.rows.length} 款</span><span class="muted priv">建議入貨成本約 ${money(cost)}${miss ? `（${miss} 款未有來價）` : ''}</span></td></tr>`;
+      html += `<tr class="grp"><td colspan="9"><strong>${esc(grp.label)}</strong><span class="muted">${grp.rows.length} 款</span><span class="muted priv">${known.length ? `建議入貨成本約 ${money(cost)}${miss ? `（${miss} 款未有來價）` : ''}` : '未有來價，計唔到成本'}</span></td></tr>`;
     }
     const part = grp.rows.slice(0, left); left -= part.length;
     html += part.map(restockRowHtml).join('');
@@ -5847,8 +5866,8 @@ async function exportRestock() {
   const cell = v => { const t = String(v ?? ''); return /[",\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
   // in the order and groups shown on screen
   const g = aGroupOf(), groups = restockGroups(rs, g);
-  const head = [...(g === 'none' ? [] : ['分組']), '貨號', '貨品', '供應商', '類別', '每月賣', '存量', '夠賣（日）', '預計賣晒', '建議入貨', '單位', '來價'];
-  const rows = groups.flatMap(grp => grp.rows.map(r => [...(g === 'none' ? [] : [grp.label]), r.code, r.it.name, r.it.supplier || '', r.it.type || '', Math.round(r.rate * 300) / 10, r.stock, r.stock <= 0 ? 0 : Math.floor(r.cover), r.stock <= 0 ? '已賣斷' : runOutDay(r), r.need, r.it.unit || '', num(r.it.cost) ?? ''].map(cell).join(',')));
+  const head = [...(g === 'none' ? [] : ['分組']), '貨號', '貨品', '供應商', '類別', '每月賣', '存量', '夠賣（日）', '賣晒日子', '建議入貨', '單位', '來價'];
+  const rows = groups.flatMap(grp => grp.rows.map(r => [...(g === 'none' ? [] : [grp.label]), r.code, r.it.name, r.it.supplier || '', r.it.type || '', Math.round(r.rate * 300) / 10, r.stock, r.stock <= 0 ? 0 : Math.floor(r.cover), r.stock <= 0 ? (r.outDay ? r.outDay + ' 賣斷' : '已賣斷') : runOutDay(r), r.need, r.it.unit || '', num(r.it.cost) ?? ''].map(cell).join(',')));
   try { await state.downloads.save({ filename: `tak-fat-restock-${dayKey(new Date())}.csv`, data: '﻿' + [head.join(','), ...rows].join('\r\n') }); }
   catch (e) { if (e && e.code !== 'declined') toast('檔案未能儲存。', true); }
 }
