@@ -444,9 +444,6 @@ tr.grp td .muted { margin-left: 8px; }
 .scan-row { display: flex; flex-wrap: wrap; gap: 10px 8px; align-items: flex-end; }
 .scan-f { display: grid; gap: 6px; min-width: 0; }
 .scan-f.s-code { flex: 1 1 240px; } .scan-f.s-qty { flex: 0 0 92px; } .scan-f.s-price { flex: 0 0 128px; }
-.scan-f > span kbd { margin-left: 6px; font: 500 11px/16px var(--mono); padding: 0 4px; border-radius: 4px; border: 1px solid var(--control); color: var(--muted); background: var(--surface); }
-.scan-f.s-word { flex: 1 1 100%; }
-#wordQ { width: 100%; height: 44px; padding: 0 14px; font: 400 18px/1 var(--font); border-color: var(--control); }
 #scan { width: 100%; height: 48px; padding: 0 14px; font: 500 22px/1 var(--mono); font-variant-numeric: tabular-nums; letter-spacing: .04em; text-transform: uppercase; border-color: var(--control); }
 #scanQty, #scanPrice { width: 100%; height: 48px; padding: 0 12px; font: 500 20px/1 var(--font); font-variant-numeric: tabular-nums; text-align: right; border-color: var(--control); }
 #sellBtn { height: 48px; }
@@ -1120,16 +1117,13 @@ tr.rcpt.ret td { background: var(--pill-warning-bg); }
       <div class="sell-main">
         <form id="scanForm" class="scan" autocomplete="off">
           <div class="scan-row">
-            <label class="scan-f s-code"><span>貨號、條碼或簡碼 <kbd>F2</kbd></span><input id="scan" type="text" spellcheck="false" autocapitalize="characters" placeholder="例如 4002020" aria-describedby="scanHint" aria-controls="suggest" aria-autocomplete="list"></label>
+            <label class="scan-f s-code"><span>貨號、條碼或簡碼</span><input id="scan" type="text" spellcheck="false" autocapitalize="characters" placeholder="1000010" aria-describedby="scanHint" aria-controls="suggest" aria-autocomplete="list"></label>
             <label class="scan-f s-qty"><span>數量</span><input id="scanQty" type="number" inputmode="decimal" step="any" min="0" value="1"></label>
             <label class="scan-f s-price"><span>售價 ($)</span><input id="scanPrice" type="number" inputmode="decimal" step="0.01" min="0" placeholder="原價"></label>
             <button type="submit" class="btn" id="sellBtn">加入</button>
           </div>
-          <div class="scan-row">
-            <label class="scan-f s-word"><span>搵貨品：名稱、尺寸或牌子 <kbd>F4</kbd></span><input id="wordQ" type="search" spellcheck="false" enterkeyhint="search" placeholder="例如 40cm、40A、膠紙" aria-describedby="scanHint" aria-controls="suggest" aria-autocomplete="list"></label>
-          </div>
           <p class="scan-pick" id="scanPick" hidden></p>
-          <p class="hint" id="scanHint">貨號、數量、售價各按 <kbd>Enter</kbd> 就加入（唔使改就照按）。貨號格只搵貨號、條碼同簡碼；名稱、尺寸、牌子用「搵貨品」（<kbd>F4</kbd>）。<kbd>↑</kbd><kbd>↓</kbd> 揀選；<kbd>Tab</kbd> 喺貨號同搵貨品之間轉。空白貨號格按 <kbd>Enter</kbd> 去「客人付款」，<kbd>Esc</kbd> 返嚟打貨號。</p>
+          <p class="hint" id="scanHint">打貨號按 <kbd>Enter</kbd>，打數量按 <kbd>Enter</kbd>，打售價按 <kbd>Enter</kbd> 就加入。唔使改就照按 <kbd>Enter</kbd>（數量 1、原價）。打 7 位貨號會列出附近嘅貨號；打其他字或者數字（例如 20mm、wd40）就搵貨品名稱，<kbd>↑</kbd><kbd>↓</kbd> 揀選。加完喺空白貨號格按 <kbd>Enter</kbd> 就跳去「客人付款」。喺收銀頁任何位置按 <kbd>Esc</kbd> 就返嚟打貨號。</p>
           <ul id="suggest" class="suggest" role="listbox" hidden></ul>
         </form>
 
@@ -2815,12 +2809,10 @@ function search(q, limit = 8) {
   return out.slice(0, limit);
 }
 
-// 收銀 has two search boxes, so a number never means two things.
-// 貨號 box: codes, 條碼 and 簡碼 only, never a product's words. Seven digits: that code and the codes next to it.
-// Fewer: every code that starts with them ("400" lists 4000010, 4002020; not 400ml or 400cm), then the 簡碼 that start with them.
-// 搵貨品 box: what a product is (its name, brand and type), never the digits of its code: "40" lists 40cm and 40A
-// (then the sizes that go on, like 400ml), not 1000400.
-const SELL_SHOW = 500;   // the list stops here; more typing narrows it
+// 收銀's item box. Seven digits is a product code: that code and the codes next to it, as before.
+// Anything else is looked up in what the product is (its name, brand and type), never in the digits of its code:
+// "20" lists 20mm and 20V, not 1000020 or 5003020. A code, barcode or 簡碼 typed in full is still found, and listed first.
+const SELL_SHOW = 500;   // the list stops here; more words narrow it
 const isCode7 = q => /^\d{7}$/.test(q);
 function infoSearch(q, open = false) {
   const terms = String(q).toLowerCase().split(/\s+/).filter(Boolean);
@@ -2839,42 +2831,26 @@ function infoSearch(q, open = false) {
   }
   return out.sort((a, b) => a.rank - b.rank || a.code.localeCompare(b.code));
 }
-const listCaption = (what, n) => n > SELL_SHOW ? `${what}有 ${n.toLocaleString('en-HK')} 款，顯示頭 ${SELL_SHOW} 款 · 打多啲收窄` : `${what} · ${n} 款 · ↑↓ 揀選，Enter 加入`;
-// the 貨號 box's list; returns how many products it found
-function codeSuggest(q, idx = -1) {
+// shows the list for what is typed and returns how many products it found; `open`: the last word may still be growing
+function sellSuggest(q, idx = -1, open = true) {
   const c = normCode(q), exact = c ? lookup(c) : null;
   if (!c) { hideSuggest(); return 0; }
-  state.suggestFrom = 'code';
   if (isCode7(c)) { showNearby(exact || c, idx); return state.sortedCodes.length; }
   const shared = (state.shortShared && state.shortShared.get(c)) || [];
   if (shared.length) {
-    const all = shared.filter(x => state.catalog.has(x)).map(x => ({ code: x, it: state.catalog.get(x) }));
-    showSuggest(all, idx, { caption: `「${c}」係 ${all.length} 件貨品嘅簡碼 · 用 ↑↓ 揀一件，Enter 加入` });
+    const rest = infoSearch(q, open).filter(h => !shared.includes(h.code));
+    const all = [...shared.filter(x => state.catalog.has(x)).map(x => ({ code: x, it: state.catalog.get(x) })), ...rest];
+    showSuggest(all.slice(0, SELL_SHOW), idx, { caption: `「${q}」係 ${shared.length} 件貨品嘅簡碼 · 用 ↑↓ 揀一件，Enter 加入` });
     return all.length;
   }
-  const seen = new Set(exact ? [exact] : []), codes = [], shorts = [], arr = state.sortedCodes;
-  for (let i = lowerBound(arr, c); i < arr.length && arr[i].startsWith(c); i++) if (!seen.has(arr[i])) { seen.add(arr[i]); codes.push({ code: arr[i], it: state.catalog.get(arr[i]) }); }
-  for (const [s, one] of state.shortcuts) {
-    if (!s.startsWith(c)) continue;
-    for (const code of (state.shortShared && state.shortShared.get(s)) || [one]) if (!seen.has(code) && state.catalog.has(code)) { seen.add(code); shorts.push({ code, it: state.catalog.get(code), s }); }
-  }
-  shorts.sort((a, b) => a.s.localeCompare(b.s) || a.code.localeCompare(b.code));
-  if (shorts.length) shorts[0] = { ...shorts[0], sep: `簡碼以「${c}」開頭` };
-  const all = [...(exact ? [{ code: exact, it: state.catalog.get(exact) }] : []), ...codes, ...shorts], n = all.length;
-  showSuggest(all.slice(0, SELL_SHOW), idx, { exact, caption: listCaption(codes.length ? `以「${c}」開頭嘅貨號` : `「${c}」`, n) });
-  return n;
-}
-// the 搵貨品 box's list; `open`: the last word may still be growing ("40" on its way to "400ml")
-function wordSuggest(q, idx = -1, open = true) {
-  const t = String(q).trim();
-  if (!t) { hideSuggest(); return 0; }
-  state.suggestFrom = 'word';
-  const hits = infoSearch(t, open);
+  const hits = infoSearch(q, open).filter(h => h.code !== exact);
   // a line between the whole-number matches and those where the number goes on
-  const lastWord = t.split(/\s+/).pop(), cut = hits.findIndex(h => h.rank >= 2);
+  const lastWord = String(q).trim().split(/\s+/).pop(), cut = hits.findIndex(h => h.rank >= 2);
   if (cut >= 0) hits[cut] = { ...hits[cut], sep: `數字以「${lastWord}」開頭${/^\d+$/.test(lastWord) ? `（例如 ${lastWord}0、${lastWord}00）` : ''}` };
-  showSuggest(hits.slice(0, SELL_SHOW), idx, { caption: listCaption(`「${t}」`, hits.length) });
-  return hits.length;
+  const all = exact ? [{ code: exact, it: state.catalog.get(exact) }, ...hits] : hits;
+  const n = all.length;
+  showSuggest(all.slice(0, SELL_SHOW), idx, { exact, caption: n > SELL_SHOW ? `「${q}」有 ${n.toLocaleString('en-HK')} 款，顯示頭 ${SELL_SHOW} 款 · 打多個字收窄` : `「${q}」有 ${n} 款 · ↑↓ 揀選，Enter 加入` });
+  return n;
 }
 function trySell(raw) {
   hideMsg();
@@ -2885,13 +2861,13 @@ function trySell(raw) {
   if (!(p.qty > 0)) { showMsg('數量要大過 0。'); return; }
   let code = state.suggestIdx >= 0 && state.suggest[state.suggestIdx] ? state.suggest[state.suggestIdx].code : lookup(p.code);
   if (!code) {
-    const found = codeSuggest(p.code, 0) > 0;
+    const found = sellSuggest(p.code, 0) > 0;
     showMsg(!state.catalog.size ? '未有任何貨品。請喺「貨品」新增，或者喺「匯入」載入舊系統嘅貨品。'
       : isCode7(p.code) ? `搵唔到貨號「${p.code}」。${found ? '請喺下面揀選附近嘅貨號，或者再按 Enter 揀已標示嘅貨品。' : '請檢查貨號，或者喺「貨品」新增。'}`
       : state.shortShared && state.shortShared.has(normCode(p.code)) ? `「${p.code}」係 ${state.shortShared.get(normCode(p.code)).length} 件貨品嘅簡碼。用 ↑↓ 揀啱嗰件，再按 Enter。`
-      : found ? `下面係「${p.code}」開頭嘅貨號同簡碼。用 ↑↓ 揀選，再按 Enter 加入已標示嗰件。`
-      : /^\d+$/.test(p.code) ? `冇貨品嘅貨號以「${p.code}」開頭，請檢查貨號。`
-      : `冇貨號、條碼或者簡碼係「${p.code}」開頭。要用名稱、尺寸或者牌子搵（例如 40cm、膠紙），打喺「搵貨品」格（F4）。`);
+      : found ? `下面係貨品資料有「${p.code}」嘅貨品。用 ↑↓ 揀選，再按 Enter 加入已標示嗰件。`
+      : /^\d+$/.test(p.code) ? `冇貨品嘅貨號以「${p.code}」開頭，貨品資料都冇「${p.code}」。請檢查貨號。`
+      : `冇貨品嘅名稱、牌子或者類別有「${p.code}」。試下打少啲字，或者打 7 位貨號。`);
     return;
   }
   const it = state.catalog.get(code);
@@ -3633,7 +3609,7 @@ function renderTodayChart() {
 
 function showMsg(t) { const m = $('#msg'); m.textContent = t; m.hidden = false; }
 function hideMsg() { $('#msg').hidden = true; }
-function clearScan() { $('#scan').value = ''; $('#wordQ').value = ''; resetPick(); hideSuggest(); hideMsg(); $('#scan').focus(); }
+function clearScan() { $('#scan').value = ''; resetPick(); hideSuggest(); hideMsg(); $('#scan').focus(); }
 // The till's three boxes: code (Enter) → quantity (Enter, 1 if left) → price (Enter, the usual price if left) → added.
 function resetPick() { state.scanPick = null; $('#scanQty').value = '1'; $('#scanPrice').value = ''; $('#scanPick').hidden = true; }
 function pickScan() {
@@ -7383,14 +7359,6 @@ document.addEventListener('keydown', e => {
     nextCustomer();
     return;
   }
-  if (e.key === 'F4' && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
-    e.preventDefault();
-    if ($('#app').inert || !$('#modal').hidden || !$('#confirm').hidden) return;
-    if (!$('#pDetail').hidden) closePDetail(true);
-    if ($('#view-sell').hidden) showView('sell');
-    const w = $('#wordQ'); w.focus(); w.select();
-    return;
-  }
   if (e.key === 'F1' && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
     e.preventDefault();   // F1 would open the browser's help; at the till it empties this customer's order
     if ($('#app').inert || !$('#modal').hidden || !$('#confirm').hidden || $('#view-sell').hidden) return;
@@ -7639,68 +7607,23 @@ $('#cartClear').addEventListener('click', () => {
 // one character is enough (燈, 鎖, 膠); while a Chinese input method is still choosing the character, wait for it
 function scanTyped() {
   hideMsg(); if (state.scanPick) resetPick();
-  $('#wordQ').value = '';   // one box at a time
   const p = parseScan($('#scan').value);
   if (!p.code) { hideSuggest(); return; }
-  noCodeMsg(normCode(p.code), codeSuggest(p.code, -1));
+  noMatchMsg(normCode(p.code), sellSuggest(p.code, -1, !/\s$/.test($('#scan').value)), p.code);
 }
-// while typing in 貨號: no product with that code, nor a code, 條碼 or 簡碼 that starts with it, is said at once
-function noCodeMsg(c, n) {
+// nothing matches what is typed: said at once (digits a code or a 條碼 still starts with are left alone: a code being typed)
+function noMatchMsg(c, n, raw) {
   if (!c || !state.catalog.size || lookup(c) || (state.shortShared && state.shortShared.has(c))) return;
-  for (const b of state.barcodes.keys()) if (b.startsWith(c)) return;   // a 條碼 still coming in from the scanner
-  const arr = state.sortedCodes, at = lowerBound(arr, c), longer = !!(arr[at] && arr[at].startsWith(c));
-  if (isCode7(c)) { if (!longer) showMsg(`冇貨號「${c}」呢件貨品。下面係附近嘅貨號，睇下係咪打錯咗一個數字。`); return; }
-  if (n > 0) return;
-  showMsg(/^\d+$/.test(c) ? `冇貨品嘅貨號以「${c}」開頭，請檢查貨號。`
-    : `冇貨號、條碼或者簡碼以「${c}」開頭。要用名稱、尺寸或者牌子搵，打喺「搵貨品」（F4）。`);
+  const digits = /^\d+$/.test(c), arr = state.sortedCodes, at = lowerBound(arr, c), goesOn = !!(arr[at] && arr[at].startsWith(c));
+  if (digits) for (const b of state.barcodes.keys()) if (b.startsWith(c)) return;
+  if (isCode7(c)) { if (!goesOn) showMsg(`冇貨號「${c}」呢件貨品。下面係附近嘅貨號，睇下係咪打錯咗一個數字。`); return; }
+  if (n > 0 || (digits && goesOn)) return;
+  showMsg(digits ? `冇貨品嘅貨號以「${c}」開頭，貨品資料都冇「${c}」。請檢查貨號。` : `冇貨品嘅名稱、牌子或者類別有「${String(raw).trim()}」。試下打少啲字。`);
 }
-function wordTyped() {
-  hideMsg(); if (state.scanPick) resetPick();
-  $('#scan').value = '';
-  const v = $('#wordQ').value;
-  if (!v.trim()) { hideSuggest(); return; }
-  wordSuggest(v, -1, !/\s$/.test(v));
-}
-// ↓ and ↑ go between the two boxes; the 搵貨品 box shows its list again when it still holds words
-function showWordList() { const v = $('#wordQ').value; if (v.trim() && (state.suggestFrom !== 'word' || $('#suggest').hidden)) wordSuggest(v, -1, !/\s$/.test(v)); }
-function toWord() { hideSuggest(); const w = $('#wordQ'); w.focus(); w.select(); showWordList(); }
-function toCode() { hideSuggest(); const s = $('#scan'); s.focus(); s.select(); }
-$('#wordQ').addEventListener('focus', showWordList);
-// on 收銀, Tab only goes between the two boxes, so it never lands on a button; a window, a question or the
-// 零售價/來價 form keeps its own Tab
-document.addEventListener('keydown', e => {
-  if (e.key !== 'Tab' || e.ctrlKey || e.altKey || e.metaKey || e.isComposing) return;
-  if ($('#view-sell').hidden || $('#app').inert || !$('#modal').hidden || !$('#confirm').hidden || !$('#pDetail').hidden) return;
-  if (e.target && e.target.closest && e.target.closest('#needForm, #modal, #confirm')) return;
-  e.preventDefault();
-  if (document.activeElement === $('#scan')) toWord(); else toCode();
-}, true);
-// a product picked in the 搵貨品 list goes into the 貨號 box, then on to 數量 and 售價 as usual
-function wordPick(code) {
-  $('#wordQ').value = ''; $('#scan').value = code; hideSuggest();
-  if (pickScan()) { const q = $('#scanQty'); q.focus(); q.select(); }
-}
-$('#wordQ').addEventListener('input', e => { if (!e.isComposing) wordTyped(); });
-$('#wordQ').addEventListener('compositionend', wordTyped);
-$('#wordQ').addEventListener('keydown', e => {
-  if (e.key === 'ArrowDown') { e.preventDefault(); showWordList(); moveSuggest(1); return; }
-  if (e.key === 'ArrowUp') { e.preventDefault(); if (state.suggestFrom === 'word' && !$('#suggest').hidden && state.suggestIdx > 0) moveSuggest(-1); else toCode(); return; }
-  if (e.key === 'Escape') { e.preventDefault(); $('#wordQ').value = ''; hideSuggest(); hideMsg(); $('#scan').focus(); return; }
-  if (!isEnter(e)) return;
-  e.preventDefault();
-  const q = $('#wordQ').value.trim();
-  if (!q) { hideSuggest(); $('#scan').focus(); return; }
-  if (state.suggestFrom !== 'word' || $('#suggest').hidden) wordTyped();
-  const n = state.suggest.length, sel = state.suggestIdx >= 0 ? state.suggest[state.suggestIdx] : null;
-  if (sel) { wordPick(sel.code); return; }
-  if (n === 1) { wordPick(state.suggest[0].code); return; }
-  if (!n) { showMsg(`冇貨品嘅名稱、牌子或者類別有「${q}」。試下打少啲字；貨號就打喺貨號格（F2）。`); return; }
-  moveSuggest(1); showMsg(`「${q}」有 ${n.toLocaleString('en-HK')} 款。用 ↑↓ 揀啱嗰件，再按 Enter。`);
-});
 $('#scan').addEventListener('input', e => { if (!e.isComposing) scanTyped(); });
 $('#scan').addEventListener('compositionend', scanTyped);
 $('#scan').addEventListener('keydown', e => {
-  if (e.key === 'ArrowDown') { e.preventDefault(); if (state.suggest.length && !$('#suggest').hidden) moveSuggest(1); else toWord(); }
+  if (e.key === 'ArrowDown') { e.preventDefault(); moveSuggest(1); }
   else if (e.key === 'ArrowUp') { e.preventDefault(); moveSuggest(-1); }
   else if (e.key === 'Escape') { $('#scan').value = ''; hideSuggest(); hideMsg(); }
 });
@@ -7710,7 +7633,7 @@ $('#suggest').addEventListener('mousedown', e => {
   const p = parseScan($('#scan').value);
   const prefix = p.qty !== 1 ? p.qty + '*' : '';
   const suffix = p.price !== null ? '@' + p.price : '';
-  hideSuggest(); $('#wordQ').value = '';
+  hideSuggest();
   trySell(prefix + li.dataset.code + suffix);
 });
 $('#needForm').addEventListener('submit', e => { e.preventDefault(); submitInfo(false); });
