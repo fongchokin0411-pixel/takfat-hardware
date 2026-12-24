@@ -1681,11 +1681,11 @@ tr.rcpt.ret td { background: var(--pill-warning-bg); }
           <div id="aAdvice" class="advice"><p class="hint">按「攞建議」，Claude 會根據下面嘅銷量、存貨同毛利，寫幾點具體建議：先補邊啲貨、邊啲要清、邊啲價錢要留意。</p></div>
         </div>
         <div class="card">
-          <div class="card-head"><h2>需要補貨</h2><div class="actions"><select id="aSup" aria-label="供應商"><option value="">所有供應商</option></select><button id="aExport" class="btn" type="button">匯出補貨單 CSV</button></div></div>
+          <div class="card-head"><h2>需要補貨</h2><div class="actions"><div class="seg" id="aGroup" role="group" aria-label="分組"><button class="fchip" type="button" data-g="none" aria-pressed="true">唔分</button><button class="fchip" type="button" data-g="time" aria-pressed="false">按時間</button><button class="fchip" type="button" data-g="type" aria-pressed="false">按類別</button><button class="fchip" type="button" data-g="sup" aria-pressed="false">按供應商</button></div><select id="aSup" aria-label="供應商"><option value="">所有供應商</option></select><button id="aExport" class="btn" type="button">匯出補貨單 CSV</button></div></div>
           <div class="table-wrap"><table>
-            <thead><tr><th>貨號</th><th>貨品</th><th>供應商</th><th class="r">每月賣</th><th class="r">存量</th><th class="r">夠賣</th><th class="r">建議入貨</th></tr></thead>
+            <thead><tr><th>貨號</th><th>貨品</th><th>供應商</th><th>類別</th><th class="r">每月賣</th><th class="r">存量</th><th class="r">夠賣</th><th class="r">預計賣晒</th><th class="r">建議入貨</th></tr></thead>
             <tbody id="aRestock"></tbody></table></div>
-          <p class="hint">按最近嘅每月平均銷量計，存貨夠賣唔到 30 日就會列出。建議入貨量係夠賣 60 日嘅數量。</p>
+          <p class="hint">按最近嘅每月平均銷量計，存貨夠賣唔到 30 日就會列出；「預計賣晒」係照呢個銷量計出嚟嘅日子。建議入貨量係夠賣 60 日嘅數量。上面揀「唔分」、「按時間」、「按類別」或者「按供應商」分組，部電腦會記住；匯出嘅 CSV 都會跟住分。</p>
         </div>
         <div class="card">
           <h2>銷量排行（近 12 個月）</h2>
@@ -5740,6 +5740,47 @@ function restockRows() {
   const sup = $('#aSup').value;
   return A.rows.filter(r => r.need > 0 && (!sup || (r.it.supplier || '') === sup)).sort((x, y) => (x.stock <= 0) === (y.stock <= 0) ? x.cover - y.cover || y.rate - x.rate : (x.stock <= 0 ? -1 : 1));
 }
+// 需要補貨 grouped the way the boss picks: 唔分, 按時間 (when it runs out), 按類別 or 按供應商; remembered on this computer
+const A_GROUP_KEY = 'tf-restock-group', A_SHOW = 500;
+const aGroupOf = () => { const g = lsGet(A_GROUP_KEY); return ['time', 'type', 'sup'].includes(g) ? g : 'none'; };
+// the day it runs out at the rate it sells: today + the whole days it lasts (it is listed when that is under 30)
+const runOutDay = r => r.stock <= 0 || !Number.isFinite(r.cover) ? '' : addDays(state.today, Math.floor(r.cover));
+function restockGroups(rs, g) {
+  if (g === 'none') return [{ label: '', rows: rs }];
+  const T = state.today, by = new Map();
+  const keyOf = r => g === 'time' ? (r.stock <= 0 ? 0 : r.cover < 7 ? 1 : r.cover < 14 ? 2 : 3)
+    : String((g === 'type' ? r.it.type : r.it.supplier) || '').trim();
+  for (const r of rs) { const k = keyOf(r); if (!by.has(k)) by.set(k, []); by.get(k).push(r); }
+  const span = (a, b) => `${shortDay(addDays(T, a))} 至 ${shortDay(addDays(T, b))}`;
+  const timeLabel = ['已經賣斷', `7 日內賣晒（${span(0, 6)}）`, `8 至 14 日內賣晒（${span(7, 13)}）`, `15 至 30 日內賣晒（${span(14, 29)}）`];
+  const groups = [...by].map(([k, rows]) => ({ k, rows, label: g === 'time' ? timeLabel[k] : k || (g === 'type' ? '未分類' : '未有供應商') }));
+  // time in order; 類別 and 供應商 by name, with the ones that have none last
+  return groups.sort((a, b) => g === 'time' ? a.k - b.k : (!a.k) - (!b.k) || a.k.localeCompare(b.k, 'zh-Hant'));
+}
+function restockRowHtml(r) {
+  const out = runOutDay(r);
+  return `<tr><td><span class="tag">${esc(r.code)}</span></td><td class="nm">${esc(r.it.name)}</td><td>${esc(r.it.supplier || '')}</td><td>${esc(r.it.type || '')}</td>
+    <td class="r">${qtyFmt(Math.round(r.rate * 30 * 10) / 10)}</td><td class="r">${stockCell(r.stock)}</td><td class="r">${coverTxt(r.cover, r.stock)}</td>
+    <td class="r num">${r.stock <= 0 ? '<span class="muted">已賣斷</span>' : out ? shortDay(out) : '–'}</td><td class="r"><strong>${qtyFmt(r.need)}</strong> ${esc(r.it.unit || '')}</td></tr>`;
+}
+function renderRestock(rs) {
+  const g = aGroupOf();
+  $$('#aGroup [data-g]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.g === g)));
+  if (!rs.length) { $('#aRestock').innerHTML = '<tr><td colspan="9" class="muted" style="text-align:center;padding:16px">暫時冇貨品需要補貨。</td></tr>'; return; }
+  let left = A_SHOW, html = '';
+  for (const grp of restockGroups(rs, g)) {
+    if (left <= 0) break;
+    if (grp.label) {
+      const known = grp.rows.filter(r => num(r.it.cost) !== null), miss = grp.rows.length - known.length;
+      const cost = known.reduce((t, r) => t + r.need * num(r.it.cost), 0);
+      html += `<tr class="grp"><td colspan="9"><strong>${esc(grp.label)}</strong><span class="muted">${grp.rows.length} 款</span><span class="muted priv">建議入貨成本約 ${money(cost)}${miss ? `（${miss} 款未有來價）` : ''}</span></td></tr>`;
+    }
+    const part = grp.rows.slice(0, left); left -= part.length;
+    html += part.map(restockRowHtml).join('');
+  }
+  if (rs.length > A_SHOW) html += `<tr><td colspan="9" class="muted" style="text-align:center;padding:12px">仲有 ${(rs.length - A_SHOW).toLocaleString()} 款。揀一間供應商收窄，或者匯出 CSV 睇晒。</td></tr>`;
+  $('#aRestock').innerHTML = html;
+}
 function renderAnalysis() {
   const A = state.analysis; if (!A) return;
   const info = A.info;
@@ -5760,9 +5801,7 @@ function renderAnalysis() {
   sel.innerHTML = '<option value="">所有供應商</option>' + sups.map(x => `<option value="${esc(x)}">${esc(x)}</option>`).join('');
   sel.value = sups.includes(cur) ? cur : '';
   const rs = restockRows();
-  $('#aRestock').innerHTML = rs.slice(0, 150).map(r => `<tr><td><span class="tag">${esc(r.code)}</span></td><td class="nm">${esc(r.it.name)}</td><td>${esc(r.it.supplier || '')}</td>
-    <td class="r">${qtyFmt(Math.round(r.rate * 30 * 10) / 10)}</td><td class="r">${stockCell(r.stock)}</td><td class="r">${coverTxt(r.cover, r.stock)}</td><td class="r"><strong>${qtyFmt(r.need)}</strong> ${esc(r.it.unit || '')}</td></tr>`).join('')
-    || '<tr><td colspan="7" class="muted" style="text-align:center;padding:16px">暫時冇貨品需要補貨。</td></tr>';
+  renderRestock(rs);
   const best = [...A.rows].sort((x, y) => y.a12 - x.a12 || y.q12 - x.q12).slice(0, 100);
   $('#aBest').innerHTML = best.map((r, i) => `<tr><td class="r muted">${i + 1}</td><td><span class="tag">${esc(r.code)}</span></td><td class="nm">${esc(r.it.name)}</td><td class="r">${qtyFmt(round3(r.q12))}</td><td class="r">${qtyFmt(round3(r.recentQ))}</td><td class="r">${trendTxt(r.trend)}</td>
     <td class="r">${money(r.a12)}</td><td class="r">${r.profit === null ? '<span class="muted">未有來價</span>' : `<span class="${r.profit < 0 ? 'loss' : 'gain'}">${money(r.profit)}</span>`}</td><td class="r">${stockCell(r.stock)}</td></tr>`).join('');
@@ -5806,8 +5845,10 @@ async function exportRestock() {
   if (!rs.length) { toast('冇需要補貨嘅貨品。'); return; }
   if (!state.downloads) { toast('呢度未能儲存檔案。請喺 Claude 開啟呢頁再匯出。', true); return; }
   const cell = v => { const t = String(v ?? ''); return /[",\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
-  const head = ['貨號', '貨品', '供應商', '每月賣', '存量', '夠賣（日）', '建議入貨', '單位', '來價'];
-  const rows = rs.map(r => [r.code, r.it.name, r.it.supplier || '', Math.round(r.rate * 300) / 10, r.stock, r.stock <= 0 ? 0 : Math.floor(r.cover), r.need, r.it.unit || '', num(r.it.cost) ?? ''].map(cell).join(','));
+  // in the order and groups shown on screen
+  const g = aGroupOf(), groups = restockGroups(rs, g);
+  const head = [...(g === 'none' ? [] : ['分組']), '貨號', '貨品', '供應商', '類別', '每月賣', '存量', '夠賣（日）', '預計賣晒', '建議入貨', '單位', '來價'];
+  const rows = groups.flatMap(grp => grp.rows.map(r => [...(g === 'none' ? [] : [grp.label]), r.code, r.it.name, r.it.supplier || '', r.it.type || '', Math.round(r.rate * 300) / 10, r.stock, r.stock <= 0 ? 0 : Math.floor(r.cover), r.stock <= 0 ? '已賣斷' : runOutDay(r), r.need, r.it.unit || '', num(r.it.cost) ?? ''].map(cell).join(',')));
   try { await state.downloads.save({ filename: `tak-fat-restock-${dayKey(new Date())}.csv`, data: '﻿' + [head.join(','), ...rows].join('\r\n') }); }
   catch (e) { if (e && e.code !== 'declined') toast('檔案未能儲存。', true); }
 }
@@ -8032,6 +8073,7 @@ $('#rMode').addEventListener('click', e => {
 });
 $('#aRefresh').addEventListener('click', () => loadAnalysis(true));
 $('#aSup').addEventListener('change', renderAnalysis);
+$('#aGroup').addEventListener('click', e => { const b = e.target.closest('[data-g]'); if (!b) return; lsSet(A_GROUP_KEY, b.dataset.g === 'none' ? '' : b.dataset.g); renderRestock(restockRows()); });
 $('#aAdvise').addEventListener('click', getAdvice);
 $('#aStop').addEventListener('click', () => { if (aCtl) aCtl.abort(); });
 $('#aExport').addEventListener('click', exportRestock);
