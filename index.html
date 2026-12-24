@@ -2890,6 +2890,7 @@ function trySell(raw) {
       : isCode7(p.code) ? `搵唔到貨號「${p.code}」。${found ? '請喺下面揀選附近嘅貨號，或者再按 Enter 揀已標示嘅貨品。' : '請檢查貨號，或者喺「貨品」新增。'}`
       : state.shortShared && state.shortShared.has(normCode(p.code)) ? `「${p.code}」係 ${state.shortShared.get(normCode(p.code)).length} 件貨品嘅簡碼。用 ↑↓ 揀啱嗰件，再按 Enter。`
       : found ? `下面係「${p.code}」開頭嘅貨號同簡碼。用 ↑↓ 揀選，再按 Enter 加入已標示嗰件。`
+      : /^\d+$/.test(p.code) ? `冇貨品嘅貨號以「${p.code}」開頭，請檢查貨號。`
       : `冇貨號、條碼或者簡碼係「${p.code}」開頭。要用名稱、尺寸或者牌子搵（例如 40cm、膠紙），打喺「搵貨品」格（F4）。`);
     return;
   }
@@ -7641,7 +7642,17 @@ function scanTyped() {
   $('#wordQ').value = '';   // one box at a time
   const p = parseScan($('#scan').value);
   if (!p.code) { hideSuggest(); return; }
-  codeSuggest(p.code, -1);
+  noCodeMsg(normCode(p.code), codeSuggest(p.code, -1));
+}
+// while typing in 貨號: no product with that code, nor a code, 條碼 or 簡碼 that starts with it, is said at once
+function noCodeMsg(c, n) {
+  if (!c || !state.catalog.size || lookup(c) || (state.shortShared && state.shortShared.has(c))) return;
+  for (const b of state.barcodes.keys()) if (b.startsWith(c)) return;   // a 條碼 still coming in from the scanner
+  const arr = state.sortedCodes, at = lowerBound(arr, c), longer = !!(arr[at] && arr[at].startsWith(c));
+  if (isCode7(c)) { if (!longer) showMsg(`冇貨號「${c}」呢件貨品。下面係附近嘅貨號，睇下係咪打錯咗一個數字。`); return; }
+  if (n > 0) return;
+  showMsg(/^\d+$/.test(c) ? `冇貨品嘅貨號以「${c}」開頭，請檢查貨號。`
+    : `冇貨號、條碼或者簡碼以「${c}」開頭。要用名稱、尺寸或者牌子搵，打喺「搵貨品」（F4）。`);
 }
 function wordTyped() {
   hideMsg(); if (state.scanPick) resetPick();
